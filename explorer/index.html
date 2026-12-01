@@ -1,0 +1,1045 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>WordNet 의미 축 탐색기</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600&family=Unbounded:wght@300;500;600&display=swap">
+<style>
+/* Layout: 얼음빛 관측판 — 점 격자 질감 위에 플롯이 떠 있고, 모서리 괄호로 틀을 잡는다.
+   아래쪽에는 축별 설명 분산을 계단 실루엣으로 깔고, 그 위에 실험 선택 블록을 올린다.
+   한 가지 밝은 세계로 고정한 디자인 (다크 테마 없음). */
+:root {
+  color-scheme: light;
+  --bg: #d4eef6;          /* 얼음빛 바탕 */
+  --bg-hi: #e6f6fb;       /* 밝은 얼룩 */
+  --dot: rgba(10, 120, 180, .16);
+  --ink: #0b5f8f;         /* 주 잉크: 깊은 하늘색 */
+  --ink-2: #1d6c9c;
+  --muted: #5d9ab9;
+  --accent: #0a95e0;      /* 꽉 찬 블록 */
+  --on-accent: #ffffff;
+  --grid: rgba(10, 134, 207, .13);
+  --line: rgba(10, 134, 207, .38);
+  --sky: #9fd6ea;         /* 계단 실루엣 */
+  --plot: #f1f9fc;        /* Word space 표면: 점 격자 없이 매끈한 밝은 얼음색 */
+  --label-bg: rgba(241, 249, 252, .9);
+  --x: #0a86cf;           /* 축 X */
+  --y: #d9531e;           /* 축 Y */
+  --z: #0f8a5f;           /* 축 Z */
+  --rest: #7db3cb;
+  --font-display: "Unbounded", "IBM Plex Sans KR", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "IBM Plex Sans KR", ui-monospace, Menlo, monospace;
+  --font-ui: "IBM Plex Sans KR", system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); }
+body {
+  margin: 0; color: var(--ink); font-family: var(--font-ui); font-size: 14px; line-height: 1.55;
+  background:
+    radial-gradient(var(--dot) 0.7px, transparent 1.1px) 0 0 / 5px 5px,
+    radial-gradient(ellipse 60% 45% at 18% 22%, var(--bg-hi), transparent 70%),
+    radial-gradient(ellipse 50% 40% at 82% 60%, var(--bg-hi), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 0;
+}
+.page { max-width: 1400px; margin: 0 auto; display: grid; gap: 22px; }
+.mono { font-family: var(--font-mono); font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; }
+.sq::before { content: ""; display: inline-block; width: 5px; height: 5px; background: var(--accent); margin-right: 10px; vertical-align: 2px; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* ---------- 머리말 ---------- */
+.top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 18px 32px; align-items: start; }
+.brand { display: grid; grid-template-columns: 26px auto; gap: 0 14px; align-items: start; }
+.mark { width: 26px; height: 26px; background: var(--accent); position: relative; }
+.mark::after { content: ""; position: absolute; inset: 6px; border: 1.5px solid var(--on-accent); border-radius: 50%; }
+.brand .mono { line-height: 1.55; color: var(--ink); }
+.brand h1 { margin: 10px 0 0; grid-column: 2; font-family: var(--font-ui); font-weight: 600; font-size: 20px; letter-spacing: -0.01em; color: var(--ink); }
+.brand p { grid-column: 2; margin: 2px 0 0; max-width: 56ch; color: var(--ink-2); font-size: 13px; }
+.meta { display: flex; flex-wrap: wrap; gap: 14px 36px; align-items: start; color: var(--ink); }
+.meta dl { margin: 0; display: grid; grid-template-columns: auto auto auto; gap: 2px 10px; }
+.meta dt, .meta dd { margin: 0; }
+.meta dd.sep { color: var(--muted); }
+.switch { display: inline-flex; align-items: center; gap: 10px; background: none; border: 0; padding: 0; color: var(--ink); cursor: pointer; font: inherit; }
+.switch .track { width: 42px; height: 24px; border-radius: 99px; box-shadow: inset 0 0 0 1.5px var(--accent); position: relative; }
+.switch .track::after { content: ""; position: absolute; top: 4px; left: 4px; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); transition: transform .25s ease; }
+.switch[aria-checked="true"] .track::after { transform: translateX(18px); }
+
+/* ---------- 본문 ---------- */
+.main { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 28px; align-items: start; }
+@media (max-width: 960px) { .main { grid-template-columns: minmax(0, 1fr); } }
+
+.stage {
+  position: relative; min-width: 0; padding: 14px 18px 12px;
+  background: var(--plot);                                   /* 바깥 점 격자와 구분되는 매끈한 판 */
+  box-shadow: 0 0 0 1px rgba(10, 134, 207, .16), 0 18px 40px -24px rgba(11, 95, 143, .35);
+}
+.stage::before {   /* 네 모서리 괄호 */
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  --c: var(--accent); --l: 12px; --w: 1.5px;
+  background:
+    linear-gradient(var(--c), var(--c)) 0 0 / var(--l) var(--w) no-repeat, linear-gradient(var(--c), var(--c)) 0 0 / var(--w) var(--l) no-repeat,
+    linear-gradient(var(--c), var(--c)) 100% 0 / var(--l) var(--w) no-repeat, linear-gradient(var(--c), var(--c)) 100% 0 / var(--w) var(--l) no-repeat,
+    linear-gradient(var(--c), var(--c)) 0 100% / var(--l) var(--w) no-repeat, linear-gradient(var(--c), var(--c)) 0 100% / var(--w) var(--l) no-repeat,
+    linear-gradient(var(--c), var(--c)) 100% 100% / var(--l) var(--w) no-repeat, linear-gradient(var(--c), var(--c)) 100% 100% / var(--w) var(--l) no-repeat;
+}
+.stage-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 18px; align-items: center; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+.dot.ring { background: transparent !important; box-shadow: inset 0 0 0 1.5px var(--ink); }
+.canvas-wrap { position: relative; margin-top: 6px; }
+canvas { display: block; width: 100%; height: clamp(380px, 64vh, 700px); touch-action: none; cursor: grab; }
+.stage.dragging canvas { cursor: grabbing; }
+.zoom { position: absolute; right: 2px; top: 6px; display: flex; align-items: center; gap: 4px; }
+.zoom button {
+  font: 500 12px/1 var(--font-mono); letter-spacing: .06em; height: 24px; min-width: 26px; padding: 0 7px; cursor: pointer;
+  color: var(--accent); background: var(--label-bg); border: 1.5px solid var(--accent); border-radius: 0;
+}
+.zoom button:hover, .zoom button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+#spin { margin-right: 8px; }
+.zoom output { font: 500 11.5px var(--font-mono); color: var(--ink); min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
+.hint { color: var(--muted); margin-top: 4px; }
+.tip {
+  position: absolute; pointer-events: none; max-width: 300px; background: var(--accent); color: var(--on-accent);
+  padding: 8px 11px 9px; font-family: var(--font-mono); font-size: 11.5px; line-height: 1.5; z-index: 3;
+}
+.tip b { display: block; font-family: var(--font-ui); font-size: 14px; font-weight: 600; letter-spacing: 0; }
+.tip .d { opacity: .9; margin-top: 2px; }
+.tip .c { margin-top: 6px; display: grid; gap: 1px; }
+.tip .c span { display: flex; gap: 6px; align-items: center; }
+.tip .c i { width: 7px; height: 7px; display: inline-block; box-shadow: 0 0 0 1px var(--on-accent); flex: none; }
+
+.left { display: grid; gap: 20px; min-width: 0; }
+/* 큰 숫자 줄: Word space 판 밖, 점 격자 바탕 위 */
+.readout { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 10px 24px; padding-inline: 4px; }
+.readout .k { color: var(--ink); margin-bottom: 6px; }
+.big { font-family: var(--font-display); font-weight: 600; font-size: clamp(44px, 7.2vw, 104px); line-height: .9; letter-spacing: -0.02em; display: flex; align-items: baseline; gap: .12em; font-variant-numeric: tabular-nums; }
+.big .times { color: var(--muted); font-weight: 300; font-size: .55em; }
+.big-sub { color: var(--ink-2); margin-top: 8px; }
+.exp-no { text-align: right; }
+.exp-no .num { font-family: var(--font-display); font-weight: 300; font-size: clamp(30px, 3.6vw, 48px); line-height: 1; color: var(--ink); letter-spacing: .02em; }
+
+/* ---------- 조작반 ---------- */
+.side { display: grid; gap: 26px; min-width: 0; padding-top: 8px; }
+.block { display: grid; gap: 10px; }
+.block > .mono:first-child { color: var(--ink); }
+.slash::before { content: "//"; margin-right: 14px; color: var(--muted); }
+.axis-row { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; align-items: center; }
+.key { width: 22px; height: 22px; display: grid; place-items: center; color: var(--on-accent); font: 500 11.5px var(--font-mono); }
+.sel { position: relative; }
+.sel::after { content: "▾"; position: absolute; right: 2px; top: 50%; transform: translateY(-50%); color: var(--accent); pointer-events: none; font-size: 12px; }
+select, input[type="search"] {
+  width: 100%; min-width: 0; appearance: none; -webkit-appearance: none; border: 0; border-radius: 0; background: transparent;
+  border-bottom: 1.5px solid var(--line); padding: 6px 20px 6px 0; font: 13px var(--font-ui); color: var(--ink);
+}
+select:hover, input[type="search"]:hover { border-bottom-color: var(--accent); }
+input[type="search"]::placeholder { color: var(--muted); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.btn {
+  font: 500 11.5px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; cursor: pointer;
+  color: var(--accent); background: transparent; border: 1.5px solid var(--accent); border-radius: 0; padding: 6px 10px;
+}
+.btn:hover { background: var(--accent); color: var(--on-accent); }
+.check { display: inline-flex; gap: 9px; align-items: center; cursor: pointer; color: var(--ink-2); font-size: 13px; }
+.check input { appearance: none; -webkit-appearance: none; width: 12px; height: 12px; margin: 0; border: 1.5px solid var(--accent); display: grid; place-items: center; cursor: pointer; }
+.check input:checked { background: var(--accent); box-shadow: inset 0 0 0 2px var(--bg); }
+.matches { color: var(--ink-2); min-height: 1.3em; }
+.results { list-style: none; margin: -4px 0 0; padding: 0; display: grid; gap: 2px; }
+.results:empty { display: none; }
+.results button {
+  width: 100%; text-align: left; cursor: pointer; border: 0; border-radius: 0; background: transparent; color: var(--ink);
+  padding: 5px 8px; font: 12.5px var(--font-ui); display: flex; gap: 10px; justify-content: space-between; align-items: baseline;
+}
+.results button small { font: 11px var(--font-mono); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
+.results button:hover, .results button[aria-current="true"] { background: var(--accent); color: var(--on-accent); }
+.results button:hover small, .results button[aria-current="true"] small { color: var(--on-accent); }
+kbd { font: 500 10.5px var(--font-mono); border: 1px solid var(--line); padding: 0 4px; color: var(--ink-2); }
+.summary { font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6; color: var(--ink); display: grid; gap: 10px; letter-spacing: 0; }
+.summary p { margin: 0; }
+.stats { margin: 0; display: grid; gap: 3px; }
+.stats div { display: flex; justify-content: space-between; gap: 12px; }
+.stats dt { color: var(--ink-2); }
+.stats dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
+.note { color: var(--ink-2); font-size: 11.5px; }
+
+/* 기준값 · Venn 영역 표 */
+input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
+.thr-v { font: 500 13px var(--font-mono); color: var(--ink); min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+.vtable { display: grid; gap: 8px; margin-top: 4px; }
+.vrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: baseline; }
+.vname { display: inline-flex; gap: 6px; align-items: center; font: 500 11.5px var(--font-mono); letter-spacing: .06em; color: var(--ink); }
+.vname i { width: 8px; height: 8px; display: inline-block; }
+.vn { font: 500 12.5px var(--font-mono); color: var(--ink); font-variant-numeric: tabular-nums; }
+.vw { grid-column: 1 / -1; font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+
+/* ---------- 실험 블록 + 계단 실루엣 ---------- */
+.band { position: relative; margin-inline: calc(-1 * max(16px, env(safe-area-inset-left, 0px))); padding: 18px max(16px, env(safe-area-inset-left, 0px)) 0; }
+.exps { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 10px 34px; max-width: 1400px; margin: 0 auto; }
+.exp {
+  display: grid; grid-template-columns: 22px auto; gap: 0 12px; align-items: center; text-align: left; cursor: pointer;
+  font: 500 11.5px/1.5 var(--font-mono); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--accent); background: transparent; border: 0; border-radius: 0; padding: 12px 16px;
+}
+.exp .ico { width: 22px; height: 22px; grid-row: span 2; }
+.exp small { font-size: 11px; letter-spacing: .06em; }
+.exp[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.exp:hover:not([aria-pressed="true"]) { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.ico-dots { background: radial-gradient(currentColor 1px, transparent 1.4px) 0 0 / 4px 4px; }
+.ico-hatch { background: repeating-linear-gradient(135deg, currentColor 0 1.5px, transparent 1.5px 4px); }
+.ico-burst { background: repeating-conic-gradient(currentColor 0 6deg, transparent 6deg 20deg); border-radius: 50%; -webkit-mask: radial-gradient(circle, transparent 3px, #000 3.5px); mask: radial-gradient(circle, transparent 3px, #000 3.5px); }
+.sky { display: block; width: 100%; height: 96px; margin-top: -14px; }
+.sky-note { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); bottom: 8px; color: var(--ink); z-index: 1; }
+
+/* ---------- 축 설명 ---------- */
+.axes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; padding-block: 6px 10px; }
+.axes.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 760px) { .axes, .axes.two { grid-template-columns: minmax(0, 1fr); } }
+.axis { display: grid; gap: 8px; min-width: 0; align-content: start; }
+.axis h3 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.35; text-wrap: balance; color: var(--ink); }
+.axis .words { font-family: var(--font-mono); font-size: 12.5px; color: var(--ink); line-height: 1.7; overflow-wrap: anywhere; }
+.axis .words b { font-weight: 500; color: var(--ink-2); margin-right: 6px; }
+footer { color: var(--ink-2); padding-bottom: 32px; max-width: 110ch; line-height: 1.7; font-size: 11px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.brand a.back { color: var(--accent); text-decoration: none; }
+.brand a.back:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+
+<div class="page">
+  <header class="top">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"></span>
+      <div class="mono"><a class="back" href="../">← 탐구 보고서</a><br>WordNet 3.0 · Semantic axes</div>
+      <h1>WordNet 의미 축 탐색기</h1>
+      <p>세 가지 방법으로 찾은 의미 축 100개 중 2~3개를 골라, 단어들이 그 축 위 어디에 놓이는지 봅니다. 축을 바꾸면 점들이 새 위치로 움직입니다.</p>
+    </div>
+    <div class="meta mono">
+      <dl>
+        <dt class="sq">Source</dt><dd class="sep">—</dd><dd id="meta-source">WordNet 3.0 glosstag</dd>
+        <dt>Axes</dt><dd class="sep">—</dd><dd id="meta-axes">100</dd>
+        <dt>Points</dt><dd class="sep">—</dd><dd id="meta-points">—</dd>
+      </dl>
+      <button type="button" class="switch mono" id="mode" role="switch" aria-checked="false" aria-label="3D 보기">
+        2D <span class="track" aria-hidden="true"></span> 3D
+      </button>
+    </div>
+  </header>
+
+  <div class="main">
+    <div class="left">
+    <section class="stage" id="stage" aria-label="단어 점 공간">
+      <div class="stage-head">
+        <span class="mono sq">Word space</span>
+        <div class="legend mono" id="legend"></div>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="plot" role="img" aria-label="선택한 축 위에 놓인 단어 점들. 아래 축 설명에 축마다 대표 단어가 글로 정리되어 있습니다."></canvas>
+        <div class="zoom" role="group" aria-label="보기 도구">
+          <button type="button" id="view-scatter" aria-pressed="true">Scatter</button>
+          <button type="button" id="view-venn" aria-pressed="false" title="기준값 이상인 단어를 축별 집합으로">Venn</button>
+          <button type="button" id="spin" aria-pressed="false" title="3D로 자동 회전" style="margin-left:8px">⟳ Spin</button>
+          <button type="button" id="zoom-out" aria-label="축소">−</button>
+          <output id="zoom-level" aria-live="polite">×1.0</output>
+          <button type="button" id="zoom-in" aria-label="확대">+</button>
+          <button type="button" id="zoom-reset">Fit</button>
+        </div>
+        <div class="tip" id="tip" hidden></div>
+      </div>
+      <div class="mono hint" id="hint"></div>
+    </section>
+    <div class="readout">
+      <div>
+        <div class="mono sq k">Selected axes</div>
+        <div class="big" id="big"></div>
+        <div class="mono big-sub" id="big-sub"></div>
+      </div>
+      <div class="exp-no">
+        <div class="mono sq k">Experiment</div>
+        <div class="num" id="exp-no">01</div>
+      </div>
+    </div>
+    </div>
+
+    <aside class="side">
+      <div class="block">
+        <label class="mono slash" for="ax-x">축 고르기</label>
+        <div class="axis-row"><span class="key" style="background:var(--x)">X</span><span class="sel"><select id="ax-x" aria-label="X축"></select></span></div>
+        <div class="axis-row"><span class="key" style="background:var(--y)">Y</span><span class="sel"><select id="ax-y" aria-label="Y축"></select></span></div>
+        <div class="axis-row" id="z-row" hidden><span class="key" style="background:var(--z)">Z</span><span class="sel"><select id="ax-z" aria-label="Z축"></select></span></div>
+        <div class="row">
+          <button type="button" class="btn" id="shuffle">Random</button>
+          <button type="button" class="btn" id="swap">X ↔ Y</button>
+        </div>
+      </div>
+      <div class="block">
+        <label class="mono slash" for="search">단어 찾기 <kbd>/</kbd></label>
+        <input type="search" id="search" placeholder="bank, disease, not …" autocomplete="off" spellcheck="false">
+        <div class="mono matches" id="matches"></div>
+        <ul class="results" id="results" aria-label="찾은 단어"></ul>
+      </div>
+      <div class="block">
+        <label class="mono slash" for="thr">기준값 (threshold)</label>
+        <div class="row"><input type="range" id="thr" min="0.1" max="0.9" step="0.05" value="0.3"><output class="thr-v" id="thr-v" for="thr">0.30</output></div>
+        <p class="note" style="margin:0">축마다 가장 먼 점을 1로 볼 때 |좌표|가 이 값 이상이면 그 축에 '가깝다'고 본다. 점 색과 Venn 원 모두 이 기준을 쓴다.</p>
+        <div class="vtable" id="vtable" aria-label="기준값 이상인 단어 수"></div>
+      </div>
+      <div class="block">
+        <span class="mono slash">표시</span>
+        <label class="check"><input type="checkbox" id="labels" checked> 축 끝 단어 이름</label>
+        <label class="check"><input type="checkbox" id="faint" checked> 어느 축에도 가깝지 않은 점</label>
+      </div>
+      <div class="block">
+        <span class="mono slash" id="sum-title">실험</span>
+        <div class="summary" id="summary"></div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="band">
+    <nav class="exps" id="exps" aria-label="실험 선택">
+      <button type="button" class="exp" data-exp="exp1" aria-pressed="true"><span class="ico ico-dots" aria-hidden="true"></span>정의문 · TF-IDF<small>PCA → varimax</small></button>
+      <button type="button" class="exp" data-exp="exp2" aria-pressed="false"><span class="ico ico-hatch" aria-hidden="true"></span>정의문 · 문법 역할<small>TruncatedSVD</small></button>
+      <button type="button" class="exp" data-exp="exp3" aria-pressed="false"><span class="ico ico-burst" aria-hidden="true"></span>표제어 · word2vec<small>PCA → varimax</small></button>
+    </nav>
+    <svg class="sky" id="sky" role="img" aria-label="축별 설명 분산. 막대를 누르면 그 축을 X축으로 고릅니다." preserveAspectRatio="none"></svg>
+    <div class="mono sky-note" id="sky-note"></div>
+  </div>
+
+  <section class="axes" id="axes" aria-label="선택한 축 설명"></section>
+
+  <footer class="mono">
+    점 = 단어(또는 특성). 축마다 가중치가 가장 큰 단어와 무작위 배경 표본만 그렸다.
+    좌표 = 단어 벡터를 길이 1로 맞춘 뒤 각 축 방향과 이루는 코사인. 화면에서는 축마다 가장 먼 점이 끝에 닿도록 늘렸고, 눈금은 실제 코사인 값이다.
+    점 색 = 고른 축 가운데 가장 가까운 축. 실험 1·3의 축 이름은 직접 해석한 것, 실험 2는 가장 큰 특성에서 자동으로 붙인 것.
+    바닥 계단 = 축 1~100의 설명 분산.
+  </footer>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (s) => document.querySelector(s);
+  const canvas = $("#plot"), ctx = canvas.getContext("2d");
+  const stage = $("#stage"), tip = $("#tip");
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const DEFAULTS = { exp1: [15, 22, 8], exp2: [7, 36, 2], exp3: [45, 3, 47] };
+  const SOURCE = { exp1: "WordNet 3.0 glosstag", exp2: "WordNet 3.0 glosstag + spaCy", exp3: "WordNet 3.0 + Google News w2v" };
+  const KEYS = ["x", "y", "z"], NAME = ["X", "Y", "Z"];
+
+  const S = {
+    exp: null, data: {}, mode: "2d", axes: [1, 2, 3],
+    cur: null, from: null, to: null, cat: null, sign: null, t0: 0, dur: 1000, anim: 1,
+    cam: { yaw: 0, pitch: 0, persp: 0, mode: 0 }, camTo: { yaw: 0, pitch: 0, persp: 0, mode: 0 },
+    drag: null, hover: -1, matches: [], proj: null, scale: [1, 1, 1], spin: false, colors: {},
+    zoom: 1, pan: { x: 0, y: 0 }, F: null,
+    view: "scatter", T: 0.3, venn: null, vstats: {}, mask: null,   // Venn 보기 · 기준값
+  };
+
+  /* ---------- 색 토큰 ---------- */
+  const cs = getComputedStyle(document.documentElement);
+  for (const k of ["bg", "plot", "ink", "ink-2", "muted", "grid", "line", "x", "y", "z", "rest", "label-bg", "accent", "sky"]) S.colors[k] = cs.getPropertyValue("--" + k).trim();
+  const MONO = cs.getPropertyValue("--font-mono").trim();
+  const DISPLAY = cs.getPropertyValue("--font-display").trim();
+
+  /* ---------- 데이터 ---------- */
+  async function load(id) {
+    if (S.data[id]) return S.data[id];
+    const d = await (await fetch(`data/${id}.json`, { cache: "no-cache" })).json();
+    const bin = atob(d.coords), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const q = new Int16Array(bytes.buffer), K = d.axes.length;
+    d.K = K; d.N = d.words.length; d.v = new Float32Array(q.length);
+    for (let i = 0; i < q.length; i++) d.v[i] = q[i] / 32767;
+    d.maxAbs = new Float32Array(K);
+    for (let i = 0; i < d.N; i++) for (let k = 0; k < K; k++) d.maxAbs[k] = Math.max(d.maxAbs[k], Math.abs(d.v[i * K + k]));
+    d.lower = d.words.map((w) => w.toLowerCase());
+    S.data[id] = d;
+    return d;
+  }
+
+  /* ---------- 축 선택 ---------- */
+  function fillSelects(d) {
+    for (const sel of [$("#ax-x"), $("#ax-y"), $("#ax-z")]) {
+      sel.textContent = "";
+      for (const g of d.groups) {
+        const og = document.createElement("optgroup");
+        og.label = g;
+        for (const a of d.axes.filter((a) => a.group === g)) {
+          const o = document.createElement("option");
+          o.value = a.n; o.textContent = `${String(a.n).padStart(2, "0")} · ${a.label}`;
+          og.appendChild(o);
+        }
+        sel.appendChild(og);
+      }
+    }
+  }
+  const syncSelects = () => { $("#ax-x").value = S.axes[0]; $("#ax-y").value = S.axes[1]; $("#ax-z").value = S.axes[2]; };
+  const dims = () => (S.mode === "3d" ? 3 : 2);
+
+  /* ---------- 목표 위치 ---------- */
+  function computeTargets() {
+    // 축마다 가장 먼 점을 1로 맞춘 좌표 v. |v| ≥ 기준값 T 이면 그 축의 집합에 속함 (mask 비트)
+    const d = S.data[S.exp], K = d.K, N = d.N, D = dims(), T = S.T;
+    S.scale = S.axes.map((a) => Math.max(d.maxAbs[a - 1], 0.05));
+    const to = new Float32Array(N * 3), cat = new Int8Array(N), sign = new Int8Array(N), mask = new Uint8Array(N);
+    for (let i = 0; i < N; i++) {
+      let best = -1, bestV = 0;
+      for (let j = 0; j < 3; j++) {
+        const v = j < D ? d.v[i * K + S.axes[j] - 1] / S.scale[j] : 0;
+        to[i * 3 + j] = v;
+        if (j < D && Math.abs(v) >= T) mask[i] |= 1 << j;
+        if (j < D && Math.abs(v) > Math.abs(bestV)) { bestV = v; best = j; }
+      }
+      cat[i] = Math.abs(bestV) >= T ? best : -1;   // 점 색 = 기준을 넘은 축 중 가장 가까운 축
+      sign[i] = bestV < 0 ? -1 : 1;
+    }
+    if (S.view === "venn") vennTargets(to, mask);
+    return { to, cat, sign, mask };
+  }
+  function retarget(fromOrigin) {
+    const d = S.data[S.exp];
+    const { to, cat, sign, mask } = computeTargets();
+    if (!S.cur || S.cur.length !== d.N * 3 || fromOrigin) S.cur = new Float32Array(d.N * 3);
+    S.from = S.cur.slice(); S.to = to; S.cat = cat; S.sign = sign; S.mask = mask;
+    S.vstats = vennStats(to, mask);
+    S.t0 = performance.now(); S.anim = reduceMotion ? 1 : 0;
+    if (reduceMotion) S.cur = to.slice();
+    computeLabels(); renderAxes(); renderLegend(); renderReadout(); renderSky(); renderVennTable(); updateSearch();
+  }
+
+  /* ---------- Venn 배치 ---------- */
+  const rnd = (i, k) => { const s = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return s - Math.floor(s); };
+  function baseFrame2D() {   // 확대·이동이 없는 2D 화면 틀
+    const box = { l: PAD.l, t: PAD.t, r: W - PAD.r, b: H - PAD.b };
+    return { box, cx: W / 2 + (PAD.l - PAD.r) / 2, cy: H / 2 + (PAD.t - PAD.b) / 2,
+             sx: (box.r - box.l) / 2 * 0.94, sy: (box.b - box.t) / 2 * 0.92 };
+  }
+  function vennTargets(to, mask) {
+    const D = dims(), B = baseFrame2D(), bw = B.box.r - B.box.l, bh = B.box.b - B.box.t;
+    // 아래 띠: 어느 축의 기준도 넘지 않은 점 / 위쪽: 원 2개(2D) 또는 3개(3D)
+    const band = { l: B.box.l + 12, r: B.box.r - 12, t: B.box.b - bh * 0.13, b: B.box.b - 10 };
+    const top = B.box.t + 30, avail = band.t - 22 - top, vcx = B.cx, vcy = top + avail / 2;
+    let px;
+    if (D === 2) { const R = Math.min(bw * 0.26, avail * 0.5); px = [[vcx - R * 0.62, vcy, R], [vcx + R * 0.62, vcy, R]]; }
+    else { const R = Math.min(bw * 0.2, avail * 0.32); px = [[vcx - R * 0.6, vcy - R * 0.52, R], [vcx + R * 0.6, vcy - R * 0.52, R], [vcx, vcy + R * 0.52, R]]; }
+    const toU = (x, y) => [(x - B.cx) / B.sx, (B.cy - y) / B.sy];
+    const [u0, w1] = toU(band.l, band.t), [u1, w0] = toU(band.r, band.b);
+    S.venn = { circles: px.map(([x, y, R]) => { const [u, w] = toU(x, y); return { u, w, ru: R / B.sx, rw: R / B.sy }; }), band: { u0, u1, w0, w1 } };
+    const d2 = (x, y, c) => (x - c[0]) ** 2 + (y - c[1]) ** 2;
+    for (let i = 0; i < mask.length; i++) {
+      const m = mask[i];
+      let x, y;
+      if (!m) { x = band.l + rnd(i, 1) * (band.r - band.l); y = band.t + 4 + rnd(i, 2) * (band.b - band.t - 8); }
+      else {
+        // 첫 소속 원 안에서 무작위 위치를 뽑아, 소속 원 안 + 비소속 원 밖인 자리를 찾는다
+        const c0 = px[Math.log2(m & -m)];
+        x = c0[0]; y = c0[1];
+        for (let a = 0; a < 120; a++) {
+          const ang = rnd(i, 3 + a * 2) * Math.PI * 2, rad = Math.sqrt(rnd(i, 4 + a * 2)) * c0[2] * 0.95;
+          const cx = c0[0] + Math.cos(ang) * rad, cy = c0[1] + Math.sin(ang) * rad;
+          let ok = true;
+          for (let j = 0; j < D && ok; j++) {
+            const c = px[j];
+            ok = (m >> j) & 1 ? d2(cx, cy, c) <= (c[2] * 0.95) ** 2 : d2(cx, cy, c) >= (c[2] * 1.05) ** 2;
+          }
+          if (ok) { x = cx; y = cy; break; }
+        }
+      }
+      const [u, w] = toU(x, y);
+      to[i * 3] = u; to[i * 3 + 1] = w; to[i * 3 + 2] = 0;
+    }
+  }
+  function vennStats(to, mask) {
+    // 영역(mask)별 개수, 위치 중심, 가장 강하게 속한 단어
+    const d = S.data[S.exp], D = dims(), st = {};
+    for (let i = 0; i < mask.length; i++) {
+      const m = mask[i], s = st[m] || (st[m] = { m, n: 0, x: 0, y: 0, items: [] });
+      s.n++; s.x += to[i * 3]; s.y += to[i * 3 + 1]; s.items.push(i);
+    }
+    for (const s of Object.values(st)) {
+      s.x /= s.n; s.y /= s.n;
+      const strength = (i) => { let t = 0; for (let j = 0; j < D; j++) if ((s.m >> j) & 1) t += Math.abs(d.v[i * d.K + S.axes[j] - 1]) / S.scale[j]; return t; };
+      s.top = s.items.sort((a, b) => strength(b) - strength(a)).slice(0, 6);
+    }
+    return st;
+  }
+  function regionOrder() { return dims() === 2 ? [1, 2, 3, 0] : [1, 2, 4, 3, 5, 6, 7, 0]; }
+  function regionName(m) {
+    if (!m) return "어느 축도 아님";
+    const parts = [];
+    for (let j = 0; j < dims(); j++) if ((m >> j) & 1) parts.push(NAME[j]);
+    return parts.length === 1 ? `${parts[0]}만` : parts.join(" ∩ ");
+  }
+  function renderVennTable() {
+    const d = S.data[S.exp];
+    $("#vtable").innerHTML = regionOrder().map((m) => {
+      const s = S.vstats[m] || { n: 0, top: [] };
+      const chips = [0, 1, 2].filter((j) => j < dims() && (m >> j) & 1).map((j) => `<i style="background:var(--${KEYS[j]})"></i>`).join("");
+      const words = s.top.slice(0, 4).map((i) => esc(d.words[i])).join(" / ");
+      return `<div class="vrow"><span class="vname">${chips}${regionName(m)}</span><span class="vn">${s.n.toLocaleString()}</span>${m && words ? `<div class="vw">${words}</div>` : ""}</div>`;
+    }).join("");
+  }
+  function camTarget() {
+    return S.mode === "3d" && S.view !== "venn" ? { yaw: -0.62, pitch: 0.42, persp: 1, mode: 1 } : { yaw: 0, pitch: 0, persp: 0, mode: 0 };
+  }
+  function updateHint() {
+    $("#hint").textContent = S.view === "venn"
+      ? `Venn · 원 = 기준값 ${S.T.toFixed(2)} 이상 · 2D: 두 축, 3D: 세 축 · Wheel/pinch 확대`
+      : S.mode === "3d" ? "Drag 회전 · Shift+drag 이동 · Wheel/pinch 확대 · Double-click 원래대로"
+      : "Drag 이동 · Wheel/pinch 확대 · Double-click 원래대로";
+  }
+  function setView(v) {
+    S.view = v;
+    $("#view-scatter").setAttribute("aria-pressed", String(v === "scatter"));
+    $("#view-venn").setAttribute("aria-pressed", String(v === "venn"));
+    if (v === "venn") setSpin(false);
+    S.camTo = camTarget(); if (reduceMotion) S.cam = { ...S.camTo };
+    tip.hidden = true; resetView(); updateHint(); retarget(false);
+  }
+
+  /* ---------- 2D / 3D ---------- */
+  function setMode(m) {
+    S.mode = m;
+    $("#mode").setAttribute("aria-checked", String(m === "3d"));
+    $("#z-row").hidden = m !== "3d";
+    if (m === "2d") setSpin(false);   // 2D 평면에서는 회전하지 않음
+    tip.hidden = true;                // 점 위치가 바뀌므로 정보 상자 닫기
+    S.camTo = camTarget();   // Venn 보기에서는 3D여도 평면 카메라 (원 3개)
+    if (reduceMotion) S.cam = { ...S.camTo };
+    updateHint();
+    retarget(false);
+  }
+
+  /* ---------- 캔버스 · 투영 ---------- */
+  let W = 0, H = 0, DPR = 1;
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    const r = canvas.getBoundingClientRect();
+    W = r.width; H = r.height; canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+    if (S.view === "venn" && S.exp && S.to) {   // Venn 배치는 화면 크기에 맞춰 다시 계산 (애니메이션 없이)
+      const t = computeTargets();
+      S.to = t.to; S.cur = t.to.slice(); S.from = S.cur.slice(); S.anim = 1;
+      S.vstats = vennStats(t.to, t.mask);
+    }
+  }
+  new ResizeObserver(resize).observe(canvas);
+
+  const PAD = { l: 58, r: 14, t: 40, b: 56 };
+  function frame() {
+    const m = S.cam.mode;
+    const box = { l: PAD.l, t: PAD.t, r: W - PAD.r, b: H - PAD.b };
+    const cx = W / 2 + (1 - m) * (PAD.l - PAD.r) / 2, cy = H / 2 + (1 - m) * (PAD.t - PAD.b) / 2;
+    const sx2 = (box.r - box.l) / 2 * 0.94, sy2 = (box.b - box.t) / 2 * 0.92, s3 = Math.min(W, H) * 0.34;
+    return { cx: cx + S.pan.x, cy: cy + S.pan.y, sx: (sx2 + (s3 - sx2) * m) * S.zoom, sy: (sy2 + (s3 - sy2) * m) * S.zoom, box, clip: m < 0.5, base: { cx, cy } };
+  }
+  function project(x, y, z, F) {
+    const { yaw, pitch, persp } = S.cam;
+    const ca = Math.cos(yaw), sa = Math.sin(yaw), cb = Math.cos(pitch), sb = Math.sin(pitch);
+    const x1 = x * ca + z * sa, z1 = -x * sa + z * ca;
+    const y2 = y * cb - z1 * sb, z2 = y * sb + z1 * cb;
+    const f = 1 + persp * (3.4 / (3.4 - z2) - 1);
+    return [F.cx + x1 * F.sx * f, F.cy - y2 * F.sy * f, z2, f];
+  }
+
+  /* ---------- 확대 · 이동 ---------- */
+  function zoomAt(mx, my, factor) {
+    const F = frame(), z0 = S.zoom, z1 = Math.min(40, Math.max(0.5, z0 * factor));
+    S.pan.x = mx - F.base.cx - (mx - F.base.cx - S.pan.x) * z1 / z0;   // 커서 아래 점이 제자리에 있도록
+    S.pan.y = my - F.base.cy - (my - F.base.cy - S.pan.y) * z1 / z0;
+    S.zoom = z1; $("#zoom-level").textContent = "×" + (z1 < 10 ? z1.toFixed(1) : Math.round(z1));
+  }
+  function resetView() { S.zoom = 1; S.pan = { x: 0, y: 0 }; $("#zoom-level").textContent = "×1.0"; }
+  function zoomCenter(f) { const F = frame(); zoomAt((F.box.l + F.box.r) / 2, (F.box.t + F.box.b) / 2, f); }
+  function niceTicks(a, b) {
+    const raw = (b - a) / 5, p = Math.pow(10, Math.floor(Math.log10(raw))), r = raw / p;
+    const step = (r < 1.5 ? 1 : r < 3.5 ? 2 : r < 7.5 ? 5 : 10) * p;
+    const digits = Math.max(0, -Math.floor(Math.log10(step) + 1e-9)), out = [];
+    for (let v = Math.ceil(a / step) * step; v <= b + 1e-12; v += step) out.push([v, Math.abs(v) < step / 2 ? "0" : v.toFixed(digits)]);
+    return out;
+  }
+
+  /* ---------- 이름표 후보 ---------- */
+  let labelIdx = [];
+  function computeLabels() {
+    if (S.view === "venn") {   // Venn: 영역마다 가장 강하게 속한 단어 3개
+      labelIdx = Object.values(S.vstats).filter((s) => s.m).flatMap((s) => s.top.slice(0, 3));
+      return;
+    }
+    const d = S.data[S.exp], out = new Set();
+    for (let j = 0; j < dims(); j++) {
+      const order = Array.from({ length: d.N }, (_, i) => i).sort((a, b) => S.to[b * 3 + j] - S.to[a * 3 + j]);
+      order.slice(0, 6).forEach((i) => out.add(i));
+      if (d.bipolar) order.slice(-4).forEach((i) => out.add(i));
+    }
+    labelIdx = [...out];
+  }
+  function visibleLabels(P, F, showFaint) {
+    if (S.zoom <= 1.15) return labelIdx;
+    const d = S.data[S.exp], inside = [];
+    const l = F.clip ? F.box.l : 0, r = F.clip ? F.box.r : W, t = F.clip ? F.box.t : 0, b = F.clip ? F.box.b : H;
+    for (let i = 0; i < d.N; i++) {
+      if (S.cat[i] < 0 && !showFaint) continue;
+      const x = P[i * 4], y = P[i * 4 + 1];
+      if (x > l && x < r && y > t && y < b) inside.push(i);
+    }
+    const out = new Set();
+    for (let j = 0; j < dims(); j++) {
+      inside.sort((a, c) => S.cur[c * 3 + j] - S.cur[a * 3 + j]);
+      inside.slice(0, 5).forEach((i) => out.add(i));
+      inside.slice(-3).forEach((i) => out.add(i));
+    }
+    return [...out];
+  }
+
+  /* ---------- 그리기 ---------- */
+  const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  function draw(now) {
+    requestAnimationFrame(draw);
+    if (!S.exp || !W) return;
+    const d = S.data[S.exp], N = d.N, C = S.colors;
+
+    if (S.anim < 1) {   // 점마다 조금씩 늦게 출발해 흐르듯 이동
+      const T = (now - S.t0) / S.dur;
+      S.anim = Math.min(1, T / 1.25);
+      for (let i = 0; i < N; i++) {
+        const t = ease(Math.min(1, Math.max(0, T - ((i * 7919) % 97) / 97 * 0.25)));
+        for (let j = 0; j < 3; j++) S.cur[i * 3 + j] = S.from[i * 3 + j] + (S.to[i * 3 + j] - S.from[i * 3 + j]) * t;
+      }
+    }
+    const k = reduceMotion ? 1 : 0.08;
+    for (const key of ["yaw", "pitch", "persp", "mode"]) S.cam[key] += (S.camTo[key] - S.cam[key]) * k;
+    // 자동 회전: 사용자가 켰을 때만, 끌어서 돌리는 동안에는 잠시 멈춤
+    if (S.view === "scatter" && S.mode === "3d" && S.spin && !(S.drag && S.drag.rotate) && pointers.size < 2) {
+      S.camTo.yaw += 0.004;
+      if (reduceMotion) S.cam.yaw = S.camTo.yaw;
+    }
+
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, W, H);   // 투명: 페이지의 점 격자가 비침
+    const F = frame(); S.F = F;
+
+    drawGuides(F, "ticks");
+    ctx.save();
+    if (F.clip) { ctx.beginPath(); ctx.rect(F.box.l, F.box.t, F.box.r - F.box.l, F.box.b - F.box.t); ctx.clip(); }
+    drawGuides(F, "lines");
+
+    const P = new Float32Array(N * 4), order = new Array(N);
+    for (let i = 0; i < N; i++) {
+      const p = project(S.cur[i * 3], S.cur[i * 3 + 1], S.cur[i * 3 + 2], F);
+      P.set(p, i * 4); order[i] = i;
+    }
+    if (S.cam.mode > 0.01) order.sort((a, b) => P[a * 4 + 2] - P[b * 4 + 2]);
+    S.proj = P;
+
+    const showFaint = $("#faint").checked, hl = new Set(S.matches);
+    for (const i of order) {
+      const c = S.cat[i];
+      if (c < 0 && !showFaint && !hl.has(i) && i !== S.hover) continue;
+      const x = P[i * 4], y = P[i * 4 + 1], f = P[i * 4 + 3];
+      const depthA = S.cam.mode > 0.01 ? 0.5 + 0.5 * Math.min(1, Math.max(0, (P[i * 4 + 2] + 1.2) / 2.4)) : 1;
+      const r = (c < 0 ? 2 : 3.1) * f;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+      if (c < 0) { ctx.globalAlpha = 0.5 * depthA; ctx.fillStyle = C.rest; ctx.fill(); }
+      else if (d.bipolar && S.sign[i] < 0) { ctx.globalAlpha = depthA; ctx.lineWidth = 1.6; ctx.strokeStyle = C[KEYS[c]]; ctx.stroke(); }
+      else { ctx.globalAlpha = 0.92 * depthA; ctx.fillStyle = C[KEYS[c]]; ctx.fill(); ctx.globalAlpha = 1; ctx.lineWidth = 1; ctx.strokeStyle = C.plot; ctx.stroke(); }
+    }
+    ctx.globalAlpha = 1;
+
+    // 이름표
+    const placed = [], want = [];
+    if ($("#labels").checked) for (const i of visibleLabels(P, F, showFaint)) want.push([i, false]);
+    for (const i of S.matches) want.push([i, true]);
+    if (S.hover >= 0) want.push([S.hover, true]);
+    ctx.font = `12px ${MONO}`; ctx.textBaseline = "middle"; ctx.textAlign = "left";
+    for (const [i, strong] of want.reverse()) {
+      const x = P[i * 4], y = P[i * 4 + 1], text = d.words[i], w = ctx.measureText(text).width;
+      const bx = x < W - w - 24 ? x + 8 : x - 8 - w, box = [bx - 4, y - 9, w + 8, 18];
+      if (!strong && placed.some((b) => !(box[0] > b[0] + b[2] || box[0] + box[2] < b[0] || box[1] > b[1] + b[3] || box[1] + box[3] < b[1]))) continue;
+      if (bx < 2 || bx + w > W - 2 || y < 12 || y > H - 8) continue;
+      if (F.clip && (box[0] < F.box.l || box[0] + box[2] > F.box.r || box[1] < F.box.t || box[1] + box[3] > F.box.b)) continue;
+      placed.push(box);
+      if (strong) {
+        ctx.fillStyle = C.accent; ctx.fillRect(...box);
+        ctx.fillStyle = "#ffffff"; ctx.fillText(text, bx, y);
+        ctx.beginPath(); ctx.arc(x, y, 6.5, 0, Math.PI * 2); ctx.lineWidth = 1.5; ctx.strokeStyle = C.accent; ctx.stroke();
+      } else {
+        ctx.fillStyle = C["label-bg"]; ctx.fillRect(...box);
+        ctx.fillStyle = C.ink; ctx.fillText(text, bx, y);
+      }
+    }
+    ctx.restore();
+    drawGuides(F, "titles");
+  }
+
+  // part: "ticks" 2D 눈금 · "lines" 축선 · "titles" 축 이름표
+  function drawGuides(F, part) {
+    if (S.view === "venn" && S.venn) { drawVenn(F, part); return; }
+    const C = S.colors, m = S.cam.mode, d = S.data[S.exp], B = F.box;
+    ctx.lineWidth = 1;
+    if (part === "ticks") {
+      if (m >= 0.98) return;
+      ctx.globalAlpha = 1 - m; ctx.font = `11px ${MONO}`; ctx.fillStyle = C["ink-2"]; ctx.strokeStyle = C.grid;
+      const xs = S.scale[0] / F.sx, ys = S.scale[1] / F.sy;
+      for (const [v, txt] of niceTicks((B.l - F.cx) * xs, (B.r - F.cx) * xs)) {
+        const gx = F.cx + v / xs;
+        ctx.beginPath(); ctx.moveTo(gx, B.t); ctx.lineTo(gx, B.b); ctx.stroke();
+        ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText(txt, gx, B.b + 8);
+      }
+      for (const [v, txt] of niceTicks((F.cy - B.b) * ys, (F.cy - B.t) * ys)) {
+        const gy = F.cy - v / ys;
+        ctx.beginPath(); ctx.moveTo(B.l, gy); ctx.lineTo(B.r, gy); ctx.stroke();
+        ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.fillText(txt, B.l - 8, gy);
+      }
+      ctx.globalAlpha = 1;
+      return;
+    }
+    for (let j = 0; j < 3; j++) {
+      if (j === 2 && m < 0.05) continue;
+      const a = [0, 0, 0], b = [0, 0, 0]; a[j] = -1.08; b[j] = 1.08;
+      const pa = project(...a, F), pb = project(...b, F);
+      ctx.globalAlpha = j === 2 ? m : 1;
+      if (part === "lines") {
+        ctx.strokeStyle = C[KEYS[j]]; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(pa[0], pa[1]); ctx.lineTo(pb[0], pb[1]); ctx.stroke();
+        continue;
+      }
+      const ax = d.axes[S.axes[j] - 1], label = `${NAME[j]} ${String(ax.n).padStart(2, "0")} · ${ax.label}`;
+      ctx.font = `500 12px ${MONO}`;
+      const tw = ctx.measureText(label).width;
+      let lx = pb[0] + 8, ly = pb[1];
+      if (j === 0 && m < 0.5) { lx = B.r - tw; ly = B.b + 36; }
+      if (j === 1 && m < 0.5) { lx = B.l; ly = B.t - 20; }
+      lx = Math.max(6, Math.min(lx, W - tw - 10)); ly = Math.max(12, Math.min(ly, H - 12));
+      ctx.fillStyle = C[KEYS[j]]; ctx.fillRect(lx - 6, ly - 10, tw + 12, 20);
+      ctx.fillStyle = "#ffffff"; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillText(label, lx, ly);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Venn 그리기 — part: "ticks" 바깥 띠 · "lines" 원 · "titles" 원 이름표·영역 개수
+  function drawVenn(F, part) {
+    const C = S.colors, d = S.data[S.exp], V = S.venn;
+    const sc = (u, w) => [F.cx + u * F.sx, F.cy - w * F.sy];
+    if (part === "ticks") {
+      const [x0, y0] = sc(V.band.u0, V.band.w1), [x1, y1] = sc(V.band.u1, V.band.w0);
+      ctx.setLineDash([4, 4]); ctx.strokeStyle = C.line; ctx.lineWidth = 1;
+      ctx.strokeRect(x0, y0, x1 - x0, y1 - y0); ctx.setLineDash([]);
+      return;
+    }
+    if (part === "lines") {
+      V.circles.forEach((c, j) => {
+        const [x, y] = sc(c.u, c.w);
+        ctx.beginPath(); ctx.ellipse(x, y, c.ru * F.sx, c.rw * F.sy, 0, 0, Math.PI * 2);
+        ctx.globalAlpha = 0.08; ctx.fillStyle = C[KEYS[j]]; ctx.fill();
+        ctx.globalAlpha = 1; ctx.lineWidth = 1.5; ctx.strokeStyle = C[KEYS[j]]; ctx.stroke();
+      });
+      return;
+    }
+    ctx.textBaseline = "middle";
+    V.circles.forEach((c, j) => {
+      const [x, y] = sc(c.u, c.w), R = c.ru * F.sx;
+      const ax = d.axes[S.axes[j] - 1], label = `${NAME[j]} ${pad2(ax.n)} · ${ax.label}`;
+      ctx.font = `500 12px ${MONO}`;
+      const tw = ctx.measureText(label).width;
+      let lx = x - tw / 2, ly = y - c.rw * F.sy - 14;    // 위쪽 원: 원 위
+      if (j === 2) { lx = x + R + 14; ly = y; }            // 아래쪽 원: 오른쪽 옆
+      lx = Math.max(6, Math.min(lx, W - tw - 10)); ly = Math.max(12, Math.min(ly, H - 12));
+      ctx.fillStyle = C[KEYS[j]]; ctx.fillRect(lx - 6, ly - 10, tw + 12, 20);
+      ctx.fillStyle = "#ffffff"; ctx.textAlign = "left"; ctx.fillText(label, lx, ly);
+    });
+    // 영역별 개수: 점이 있으면 점들의 중심에, 비어 있으면 영역의 기하학적 중심에 0
+    const centers = V.circles.map((c) => sc(c.u, c.w));
+    const all = centers.reduce((a, p) => [a[0] + p[0] / centers.length, a[1] + p[1] / centers.length], [0, 0]);
+    for (const m of regionOrder()) {
+      if (!m) continue;
+      const s = S.vstats[m];
+      let x, y;
+      if (s && s.n) [x, y] = sc(s.x, s.y);
+      else {
+        const mem = centers.filter((_, j) => (m >> j) & 1);
+        [x, y] = mem.reduce((a, p) => [a[0] + p[0] / mem.length, a[1] + p[1] / mem.length], [0, 0]);
+        if (mem.length === 1) {   // 단독 영역: 다른 원에서 멀어지는 쪽으로
+          const dx = x - all[0], dy = y - all[1], len = Math.hypot(dx, dy) || 1, R = V.circles[0].ru * F.sx;
+          x += dx / len * R * 0.45; y += dy / len * R * 0.45;
+        }
+      }
+      const txt = (s ? s.n : 0).toLocaleString();
+      ctx.font = `600 19px ${DISPLAY}`;
+      const tw = ctx.measureText(txt).width;
+      ctx.fillStyle = C["label-bg"]; ctx.fillRect(x - tw / 2 - 7, y - 14, tw + 14, 28);
+      ctx.fillStyle = s && s.n ? C.ink : C.muted; ctx.textAlign = "center"; ctx.fillText(txt, x, y + 1);
+    }
+    const [bx, by] = sc(V.band.u0, V.band.w1), s0 = S.vstats[0];
+    ctx.font = `500 11px ${MONO}`; ctx.fillStyle = C["ink-2"]; ctx.textAlign = "left";
+    ctx.fillText(`어느 축 기준도 넘지 않음 · ${(s0 ? s0.n : 0).toLocaleString()}`, bx, by - 10);
+  }
+
+  /* ---------- 글 영역 ---------- */
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const pad2 = (n) => String(n).padStart(2, "0");
+  function renderLegend() {
+    const d = S.data[S.exp];
+    let html = "";
+    for (let j = 0; j < dims(); j++) html += `<span><i class="dot" style="background:var(--${KEYS[j]})"></i>${NAME[j]} 가까움</span>`;
+    html += `<span><i class="dot" style="background:var(--rest)"></i>어느 축에도 멂</span>`;
+    if (d.bipolar) html += `<span><i class="dot ring"></i>− 쪽</span>`;
+    if (S.view === "venn") html += `<span>○ 원 = |좌표| ≥ ${S.T.toFixed(2)}</span>`;
+    $("#legend").innerHTML = html;
+  }
+  function renderReadout() {
+    const d = S.data[S.exp], D = dims();
+    $("#big").innerHTML = S.axes.slice(0, D).map((n, j) => `<span style="color:var(--${KEYS[j]})">${pad2(n)}</span>`).join('<span class="times">×</span>');
+    $("#big-sub").textContent = S.axes.slice(0, D).map((n, j) => `${NAME[j]} ${d.axes[n - 1].label}`).join("  /  ");
+  }
+  function renderAxes() {
+    const d = S.data[S.exp], D = dims(), box = $("#axes");
+    box.classList.toggle("two", D === 2);
+    box.innerHTML = S.axes.slice(0, D).map((n, j) => {
+      const a = d.axes[n - 1];
+      const evr = a.evr != null ? ` · 설명 분산 ${(a.evr * 100).toFixed(2)}%` : "";
+      const words = a.neg.length
+        ? `<div class="words"><b>+</b>${a.pos.map(esc).join(" / ")}</div><div class="words"><b>−</b>${a.neg.map(esc).join(" / ")}</div>`
+        : `<div class="words">${a.pos.map(esc).join(" / ")}</div>`;
+      return `<article class="axis">
+        <div class="mono slash" style="color:var(--${KEYS[j]})">${NAME[j]} — 축 ${pad2(a.n)}</div>
+        <h3>${esc(a.label)}</h3>
+        <div class="mono note">${esc(a.group)}${evr}</div>${words}</article>`;
+    }).join("");
+  }
+  function renderSummary() {
+    const d = S.data[S.exp];
+    $("#sum-title").textContent = d.title;
+    $("#summary").innerHTML = `<p>${esc(d.summary)}</p>
+      <dl class="stats">${d.stats.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+      <p>${esc(d.finding)}</p><p class="note">${esc(d.coord)}</p>`;
+    $("#meta-source").textContent = SOURCE[S.exp];
+    $("#meta-axes").textContent = d.K;
+    $("#meta-points").textContent = d.N.toLocaleString();
+    $("#exp-no").textContent = pad2(Number(S.exp.slice(3)));
+  }
+
+  /* ---------- 바닥 계단 실루엣: 축별 설명 분산 ---------- */
+  const SVGNS = "http://www.w3.org/2000/svg";
+  function renderSky() {
+    const d = S.data[S.exp], svg = $("#sky"), K = d.K, C = S.colors;
+    const hasEvr = d.axes.every((a) => a.evr != null);
+    const vals = hasEvr ? d.axes.map((a) => a.evr) : Array.from(d.maxAbs);
+    const max = Math.max(...vals);
+    svg.setAttribute("viewBox", `0 0 ${K} 100`);
+    svg.textContent = "";
+    const D = dims();
+    d.axes.forEach((a, k) => {
+      const h = 14 + 86 * Math.sqrt(vals[k] / max);
+      const sel = S.axes.slice(0, D).indexOf(a.n);
+      const r = document.createElementNS(SVGNS, "rect");
+      r.setAttribute("x", k); r.setAttribute("width", 1.02); r.setAttribute("y", 100 - h); r.setAttribute("height", h);
+      r.setAttribute("fill", sel >= 0 ? C[KEYS[sel]] : C.sky);
+      r.style.cursor = "pointer";
+      const t = document.createElementNS(SVGNS, "title");
+      t.textContent = `축 ${a.n} · ${a.label}` + (hasEvr ? ` · ${(a.evr * 100).toFixed(2)}%` : "") + " — 누르면 X축으로";
+      r.appendChild(t);
+      r.addEventListener("click", () => setAxis(0, a.n));
+      svg.appendChild(r);
+    });
+    $("#sky-note").textContent = hasEvr ? "▪ 축 1→100 설명 분산" : "▪ 축 1→100 표시된 점의 최대 코사인";
+  }
+
+  /* ---------- 검색 ---------- */
+  let focused = -1;
+  function updateSearch() {
+    const d = S.data[S.exp], q = $("#search").value.trim().toLowerCase(), list = $("#results");
+    list.textContent = ""; focused = -1;
+    if (!q) { S.matches = []; $("#matches").textContent = ""; return; }
+    // 정확히 같은 단어 → 그 단어로 시작 → 앞부분 일치 → 중간 포함 순서
+    const exact = [], head = [], part = [];
+    d.lower.forEach((w, i) => {
+      if (w === q || w.startsWith(q + " ") || w.startsWith(q + "·")) exact.push(i);
+      else if (w.startsWith(q)) head.push(i);
+      else if (w.includes(q)) part.push(i);
+    });
+    const all = exact.concat(head, part);
+    S.matches = all.slice(0, 12);
+    $("#matches").textContent = all.length
+      ? `${all.length} found${all.length > 8 ? " · 8개만 목록" : ""} · Enter: 첫 단어로 이동`
+      : "표시된 점 중에는 없음 (축마다 상위 단어 + 배경 표본만 그림)";
+    for (const i of all.slice(0, 8)) {
+      const li = document.createElement("li"), b = document.createElement("button");
+      b.type = "button";
+      b.innerHTML = `<span>${esc(d.words[i])}</span><small>${esc(nearestAxis(i))}</small>`;
+      b.addEventListener("click", () => focusPoint(i, b));
+      li.appendChild(b); list.appendChild(li);
+    }
+  }
+  function nearestAxis(i) {
+    // 이 단어가 가장 크게 실린 축 (100축 전체 중)
+    const d = S.data[S.exp];
+    let best = 0;
+    for (let k = 1; k < d.K; k++) if (Math.abs(d.v[i * d.K + k]) > Math.abs(d.v[i * d.K + best])) best = k;
+    return `축 ${pad2(best + 1)} ${d.axes[best].label}`;
+  }
+  function focusPoint(i, btn) {
+    // 그 점을 화면 가운데로 옮기고 3배 이상 확대 + 정보 상자 표시
+    focused = i;
+    for (const b of document.querySelectorAll("#results button")) b.setAttribute("aria-current", String(b === btn));
+    if (!S.matches.includes(i)) S.matches.unshift(i);
+    const P = S.proj, F = frame();
+    if (!P) return;
+    const px = P[i * 4], py = P[i * 4 + 1];
+    if (S.zoom < 3) zoomAt(px, py, 3 / S.zoom);
+    const cx = (F.box.l + F.box.r) / 2, cy = (F.box.t + F.box.b) / 2;
+    S.pan.x += cx - px; S.pan.y += cy - py;
+    S.hover = i;
+    requestAnimationFrame(() => requestAnimationFrame(() => showTip(i, cx, cy)));
+  }
+
+  /* ---------- 마우스 · 터치 ---------- */
+  function pick(mx, my) {
+    const P = S.proj, F = S.F; if (!P) return -1;
+    if (F && F.clip && (mx < F.box.l || mx > F.box.r || my < F.box.t || my > F.box.b)) return -1;
+    const d = S.data[S.exp], showFaint = $("#faint").checked;
+    let best = -1, bd = 144;
+    for (let i = 0; i < d.N; i++) {
+      if (S.cat[i] < 0 && !showFaint) continue;
+      const dx = P[i * 4] - mx, dy = P[i * 4 + 1] - my, dd = dx * dx + dy * dy;
+      if (dd < bd) { bd = dd; best = i; }
+    }
+    return best;
+  }
+  function showTip(i, mx, my) {
+    if (i < 0) { tip.hidden = true; return; }
+    const d = S.data[S.exp];
+    const coords = S.axes.slice(0, dims()).map((n, j) => {
+      const v = d.v[i * d.K + n - 1];
+      const inSet = Math.abs(v) / S.scale[j] >= S.T ? " · 기준 이상" : "";
+      return `<span><i style="background:var(--${KEYS[j]})"></i>${NAME[j]} ${pad2(n)} ${v >= 0 ? "+" : ""}${v.toFixed(3)}${inSet}</span>`;
+    }).join("");
+    tip.innerHTML = `<b>${esc(d.words[i])}</b><div class="d">${esc(d.details[i])}</div><div class="c">${coords}</div>`;
+    tip.hidden = false;
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    let x = mx + 14, y = my + 14;
+    if (x + tw > W - 4) x = mx - tw - 14;
+    if (y + th > H - 4) y = my - th - 14;
+    tip.style.left = Math.max(4, x) + "px"; tip.style.top = Math.max(4, y) + "px";
+  }
+  const pointers = new Map();
+  let pinch = null;
+  const local = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const spread = () => {
+    const [a, b] = [...pointers.values()];
+    return { d: Math.hypot(a[0] - b[0], a[1] - b[1]), mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
+  };
+  canvas.addEventListener("pointerdown", (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, local(e));
+    if (pointers.size === 2) { pinch = spread(); S.drag = null; return; }
+    if (pointers.size > 2) return;
+    const [mx, my] = local(e);
+    S.drag = { rotate: S.mode === "3d" && !e.shiftKey, x: mx, y: my, yaw: S.camTo.yaw, pitch: S.camTo.pitch, px: S.pan.x, py: S.pan.y, moved: false };
+    stage.classList.add("dragging");
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    const [mx, my] = local(e);
+    if (pointers.has(e.pointerId)) pointers.set(e.pointerId, [mx, my]);
+    if (pinch && pointers.size === 2) {
+      const now = spread();
+      S.pan.x += now.mid[0] - pinch.mid[0]; S.pan.y += now.mid[1] - pinch.mid[1];
+      if (pinch.d > 0) zoomAt(now.mid[0], now.mid[1], now.d / pinch.d);
+      pinch = now; tip.hidden = true; return;
+    }
+    if (S.drag) {
+      const dx = mx - S.drag.x, dy = my - S.drag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 3) S.drag.moved = true;
+      if (S.drag.rotate) {
+        S.camTo.yaw = S.drag.yaw + dx * 0.008;
+        S.camTo.pitch = Math.max(-1.35, Math.min(1.35, S.drag.pitch + dy * 0.008));
+        if (reduceMotion) { S.cam.yaw = S.camTo.yaw; S.cam.pitch = S.camTo.pitch; }
+      } else { S.pan.x = S.drag.px + dx; S.pan.y = S.drag.py + dy; }
+      if (S.drag.moved) { tip.hidden = true; return; }
+    }
+    S.hover = pick(mx, my); showTip(S.hover, mx, my);
+  });
+  const endDrag = (e) => {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinch = null;
+    if (!pointers.size) { S.drag = null; stage.classList.remove("dragging"); }
+  };
+  canvas.addEventListener("pointerup", endDrag);
+  canvas.addEventListener("pointercancel", endDrag);
+  canvas.addEventListener("pointerleave", () => { S.hover = -1; tip.hidden = true; });
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const [mx, my] = local(e), unit = e.deltaMode === 1 ? 16 : 1;
+    zoomAt(mx, my, Math.exp(-e.deltaY * unit * (e.ctrlKey ? 0.01 : 0.0015)));
+  }, { passive: false });
+  canvas.addEventListener("dblclick", resetView);
+  $("#zoom-in").addEventListener("click", () => zoomCenter(1.5));
+  $("#zoom-out").addEventListener("click", () => zoomCenter(1 / 1.5));
+  $("#zoom-reset").addEventListener("click", resetView);
+
+  /* ---------- 조작 ---------- */
+  async function switchExp(id) {
+    const d = await load(id);
+    S.exp = id;
+    for (const b of document.querySelectorAll("#exps .exp")) b.setAttribute("aria-pressed", String(b.dataset.exp === id));
+    fillSelects(d);
+    S.axes = DEFAULTS[id].slice();
+    syncSelects(); renderSummary(); resetView();
+    S.hover = -1; tip.hidden = true;
+    retarget(true);
+    if (location.hash !== "#" + id) history.replaceState(null, "", "#" + id);
+  }
+  function setAxis(j, n) {
+    n = Number(n);
+    const other = S.axes.indexOf(n);
+    if (other >= 0 && other !== j) S.axes[other] = S.axes[j];   // 같은 축을 고르면 자리를 맞바꿈
+    S.axes[j] = n; syncSelects(); retarget(false);
+  }
+  $("#ax-x").addEventListener("change", (e) => setAxis(0, e.target.value));
+  $("#ax-y").addEventListener("change", (e) => setAxis(1, e.target.value));
+  $("#ax-z").addEventListener("change", (e) => setAxis(2, e.target.value));
+  $("#swap").addEventListener("click", () => { [S.axes[0], S.axes[1]] = [S.axes[1], S.axes[0]]; syncSelects(); retarget(false); });
+  $("#shuffle").addEventListener("click", () => {
+    const K = S.data[S.exp].K, s = new Set();
+    while (s.size < 3) s.add(1 + Math.floor(Math.random() * Math.min(K, 60)));
+    S.axes = [...s]; syncSelects(); retarget(false);
+  });
+  function setSpin(on) { S.spin = on; $("#spin").setAttribute("aria-pressed", String(on)); }
+  $("#spin").addEventListener("click", () => {
+    if (S.spin) { setSpin(false); return; }
+    if (S.view === "venn") setView("scatter");   // 회전은 점 공간 보기에서만
+    if (S.mode !== "3d") setMode("3d");   // 2D에서 누르면 3D로 넘어가며 회전 시작
+    setSpin(true);
+  });
+  $("#view-scatter").addEventListener("click", () => { if (S.view !== "scatter") setView("scatter"); });
+  $("#view-venn").addEventListener("click", () => { if (S.view !== "venn") setView("venn"); });
+  $("#thr").addEventListener("input", (e) => {
+    S.T = Number(e.target.value);
+    $("#thr-v").textContent = S.T.toFixed(2);
+    updateHint(); retarget(false);
+  });
+  $("#search").addEventListener("input", updateSearch);
+  $("#search").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); const b = $("#results button"); if (b) b.click(); }
+    if (e.key === "Escape") { e.target.value = ""; updateSearch(); resetView(); S.hover = -1; tip.hidden = true; }
+  });
+  document.addEventListener("keydown", (e) => {   // "/" 키로 검색창 열기
+    if (e.key === "/" && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) { e.preventDefault(); $("#search").focus(); }
+  });
+  $("#mode").addEventListener("click", () => setMode(S.mode === "3d" ? "2d" : "3d"));
+  for (const b of document.querySelectorAll("#exps .exp")) b.addEventListener("click", () => switchExp(b.dataset.exp));
+  window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (DEFAULTS[h] && h !== S.exp) switchExp(h); });
+
+  const start = location.hash.slice(1);
+  switchExp(DEFAULTS[start] ? start : "exp1").then(() => setMode("2d"));
+  requestAnimationFrame(draw);
+})();
+</script>
+
+</body>
+</html>
